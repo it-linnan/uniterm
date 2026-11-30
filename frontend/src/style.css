@@ -115,30 +115,29 @@
   --el-font-size-extra-large: 1.25rem;
 }
 
-/* Deep blue: saturated navy surfaces with a clearer lightness ramp. */
+/* Deep blue: navy surfaces at v1.12.4's muted tone (hue ~219°, saturation
+   38-46%) riding the current lightness ramp, so the layer contrast is kept
+   while the color cast stays deep-ocean rather than electric blue. */
 [data-theme="deep-blue"] {
-  /* Deep navy with EVEN lightness steps (~6 points per layer) so layer
-     contrast stays consistent, at muted saturation (~45%) so it still reads
-     as deep blue rather than bright blue */
-  --bg-base: #0b1322;
-  --bg-elevated: #14223c;
-  --bg-surface: #1d3050;
-  --bg-overlay: #263b64;
+  --bg-base: #0c1321;
+  --bg-elevated: #16233c;
+  --bg-surface: #202f4b;
+  --bg-overlay: #2c3d5d;
   --bg-hover: #324974;
   --bg-active: #3e598c;
-  --bg-titlebar: #0d1727;
+  --bg-titlebar: #0e1726;
 
   --text-primary: #e8eef8;
   --text-secondary: #c8d5e8;
   --text-muted: #93a8c8;
   --text-disabled: #6b84a8;
 
-  --accent: #4e9dff;
-  --accent-glow: rgba(78, 157, 255, 0.22);
-  --accent-subtle: rgba(78, 157, 255, 0.12);
+  --accent: #53caf9;
+  --accent-glow: rgba(83, 202, 249, 0.22);
+  --accent-subtle: rgba(83, 202, 249, 0.12);
 
-  --info: #69a9f0;
-  --info-subtle: rgba(105, 169, 240, 0.12);
+  --info: #5eb3f5;
+  --info-subtle: rgba(94, 179, 245, 0.12);
   --on-accent: #ffffff;
 
   --chart-1: #4ade80;
@@ -160,8 +159,8 @@
   --error-subtle: rgba(248, 113, 113, 0.06);
   --error-glow: rgba(248, 113, 113, 0.15);
 
-  --border-subtle: #2e3d5c;
-  --border-hover: #3d4f73;
+  --border-subtle: rgba(255, 255, 255, 0.16);
+  --border-hover: rgba(255, 255, 255, 0.22);
 
   --scrollbar-thumb: rgba(255, 255, 255, 0.22);
   --scrollbar-thumb-hover: rgba(255, 255, 255, 0.36);
@@ -170,11 +169,11 @@
   --shadow-md: 0 0.25rem 0.75rem rgba(0, 0, 0, 0.5);
   --shadow-lg: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.6);
 
-  --el-bg-color: #14223c;
-  --el-bg-color-page: #0b1322;
-  --el-fill-color-blank: #1d3050;
-  --el-fill-color: #14223c;
-  --el-fill-color-light: #263b64;
+  --el-bg-color: #16233c;
+  --el-bg-color-page: #0c1321;
+  --el-fill-color-blank: #202f4b;
+  --el-fill-color: #16233c;
+  --el-fill-color-light: #2c3d5d;
   --el-fill-color-lighter: #324974;
   --el-text-color-primary: var(--text-primary);
   --el-text-color-regular: var(--text-secondary);
@@ -360,11 +359,6 @@ html, body, #app {
 
 body {
   box-sizing: border-box;
-  /* 1px inner inset: WebView2's CSS viewport runs ~1 physical px past the
-     visible window at fractional DPI (125%/150% — wails' frameless
-     WM_NCCALCSIZE workaround), so anything painted at the very edge gets
-     clipped. Insetting the app root keeps its window frame line visible. */
-  padding: 1px;
   font-family: var(--font-ui);
   background: var(--bg-base);
   color: var(--text-primary);
@@ -462,10 +456,16 @@ body {
    becomes a traffic-light dot on the left. Platform comes from
    documentElement.dataset.platform (set in App.vue's GetPlatform callback). */
 .el-dialog {
-  background: var(--bg-surface) !important;
-  border: 1px solid var(--border-subtle) !important;
+  /* Island layout (trial): the dialog chrome sits on the title-bar tone and
+     body+footer float as one raised card inside it. */
+  background: var(--bg-titlebar) !important;
+  /* Outer edge softened: plain --border-subtle reads too strong against the
+     dark title-bar chrome, so keep only ~40% of it. */
+  border: 1px solid color-mix(in srgb, var(--border-subtle) 40%, transparent) !important;
   border-radius: var(--radius-md) !important;
-  box-shadow: var(--shadow-lg) !important;
+  /* Windows-style window shadow: the themed directional drop plus an ambient
+     halo that wraps all four edges instead of only falling downward */
+  box-shadow: var(--shadow-lg), 0 0 1.25rem rgba(0, 0, 0, 0.2) !important;
   /* EP pads the dialog element itself (16px), which insets the header/footer
      so their dividers never reach the edges and the title bar reads taller
      than it is. Flush the chrome sections instead — body padding rules below
@@ -493,6 +493,8 @@ body {
   display: flex;
   align-items: center;
   flex-shrink: 0;
+  /* Match the app title bar (AppHeader) so the dialog reads as a mini window */
+  background: var(--bg-titlebar);
   /* Positioning context for the absolute close button — without it the
      button centres against the whole dialog and disappears under the body */
   position: relative;
@@ -507,7 +509,35 @@ body {
      specificity); keep the pointer neutral so the title bar doesn't read as
      a web drag handle */
   cursor: default !important;
-  border-bottom: 1px solid var(--border-subtle);
+}
+/* Dialog header only: the island cap (see ::before below) is pinned inside
+   the header's bottom edge, so grow the header by half the cap height —
+   fully absorbing it read as extra headroom — and pad the title to centre
+   in the dark area above the cap. MessageBox has no cap and keeps the
+   plain 2.25rem header above. */
+.el-dialog__header {
+  height: calc(2.25rem + 0.25rem);
+  padding-bottom: var(--radius-md) !important;
+}
+/* Island cap: a thin elevated strip pinned to the header's bottom edge that
+   draws the island card's rounded top corners (border line included), so the
+   scrolling body below can stay square. Rounding the body itself would force
+   a composited rounded-rect mask on the scroller, which drops subpixel
+   antialiasing and blurs form text on fractional-DPI displays (Windows
+   125%/150%). Pure background painting — no mask, no blur. Inset 4px on the
+   sides to match the body's island margins. */
+.el-dialog__header::before {
+  content: "";
+  position: absolute;
+  left: 0.25rem;
+  right: 0.25rem;
+  bottom: 0;
+  height: var(--radius-md);
+  box-sizing: border-box;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-bottom: none;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
 }
 .el-dialog__title,
 .el-message-box__title {
@@ -529,9 +559,9 @@ body {
    minimise/maximise hover boxes. */
 .el-dialog__headerbtn,
 .el-message-box__headerbtn {
-  top: 50%;
+  /* Centre in the 2.25rem title bar: (2.25rem - 1.75rem button) / 2 = 0.25rem */
+  top: 0.25rem;
   right: 0.25rem;
-  transform: translateY(-50%);
   width: 1.875rem;
   height: 1.75rem;
   font-size: 0.875rem;
@@ -580,19 +610,30 @@ body {
 .el-message-box__headerbtn:active {
   background: #f1707a;
 }
+/* Dialog-only: recentre the close key in the dark area above the island cap
+   (header 2.5rem, cap 0.5rem → dark area 2rem). MessageBox keeps 0.25rem. */
+.el-dialog__headerbtn {
+  top: 0.125rem;
+}
 /* Darwin close key: traffic-light dot on the left, glyph shows on hover. */
 :root[data-platform="darwin"] .el-dialog__headerbtn,
 :root[data-platform="darwin"] .el-message-box__headerbtn {
-  top: 50%;
+  /* Centre in the 2.25rem title bar: (2.25rem - 0.75rem dot) / 2 = 0.75rem */
+  top: 0.75rem;
   right: auto;
   left: 0.875rem;
-  transform: translateY(-50%);
   width: 0.75rem;
   height: 0.75rem;
   border-radius: 50%;
   background: #ff5f57;
   box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.15);
   transition: filter 0.15s ease;
+}
+/* Dialog-only darwin dot: recentre in the dark area above the island cap
+   (header 2.5rem, cap 0.5rem → dark area 2rem): (2rem - 0.75rem) / 2. Same
+   specificity as the shared darwin rule above; this later rule wins. */
+:root[data-platform="darwin"] .el-dialog__headerbtn {
+  top: 0.625rem;
 }
 :root[data-platform="darwin"] .el-dialog__headerbtn:hover,
 :root[data-platform="darwin"] .el-message-box__headerbtn:hover {
@@ -623,9 +664,28 @@ body {
 }
 .el-dialog__body {
   color: var(--text-primary);
-  padding: 0.75rem 1rem;
-  /* Whole dialog sits on the surface colour (matches the title bar) */
-  background: var(--bg-surface);
+  /* No top padding: the island cap in the header above already provides the
+     visual gap between the title bar and the content */
+  padding: 0 1rem 0.75rem;
+  /* Island card: raised surface floating on the title-bar chrome, flush to
+     the header on top, inset 4px on the other sides; the footer below closes
+     the card's bottom edge. NOTE: border-radius here forces a composited
+     rounded-rect mask on this scrolling element, which drops subpixel
+     antialiasing — form text looks slightly blurry on fractional-DPI
+     displays (Windows 125%/150%). Remove the radius if sharpness matters
+     more than the rounded island look. */
+  /* Island card at the panel tone (elevated), floating on the title-bar chrome */
+  background: var(--bg-elevated);
+  /* Side edges only — the island cap in the header above draws the top edge
+     and its rounded corners; the footer's border-top is the bottom divider.
+     No border-radius here either: rounding a scrolling element forces a
+     composited rounded-rect mask (intermediate texture + resample), which
+     drops subpixel antialiasing and blurs form text on fractional-DPI
+     displays (Windows 125%/150%). */
+  border: 1px solid var(--border-subtle);
+  border-top: none;
+  border-bottom: none;
+  margin: 0 0.25rem 0;
   /* Scrollable middle section of the capped-height dialog: take the leftover
      space and scroll when content exceeds it (min-height: 0 lets flex shrink
      below the content's intrinsic height) */
@@ -633,10 +693,18 @@ body {
   min-height: 0;
   overflow-y: auto;
 }
+/* Dialogs rendered without a footer close the island themselves */
+.el-dialog__body:last-child {
+  border-bottom: 1px solid var(--border-subtle);
+  margin-bottom: 0.25rem;
+}
 .el-dialog__footer {
   padding: 0.625rem 1rem;
-  border-top: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
+  /* Island edge (sides+bottom); the top edge is the body/footer divider */
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  margin: 0 0.25rem 0.25rem;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
   /* Keep the command bar pinned while the body scrolls */
   flex-shrink: 0;
   /* Buttons wrap onto a second row at narrow widths: inline flow packs the
@@ -671,21 +739,27 @@ body {
 /* Message box (ElMessageBox.confirm/prompt) — mirror .el-dialog above so k8s
    delete/scale/restart/drain confirms share the same native chrome. */
 .el-message-box {
-  background: var(--bg-surface) !important;
-  border: 1px solid var(--border-subtle) !important;
+  background: var(--bg-titlebar) !important;
+  border: 1px solid color-mix(in srgb, var(--border-subtle) 40%, transparent) !important;
   border-radius: var(--radius-md) !important;
-  box-shadow: var(--shadow-lg) !important;
+  box-shadow: var(--shadow-lg), 0 0 1.25rem rgba(0, 0, 0, 0.2) !important;
   padding: 0 !important;
 }
 .el-message-box__content {
   color: var(--text-primary);
   padding: 0.875rem 1rem;
-  background: var(--bg-surface);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-bottom: none;
+  margin: 0 0.25rem 0;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
 }
 .el-message-box__btns {
   padding: 0.625rem 1rem;
-  border-top: 1px solid var(--border-subtle);
-  background: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
+  margin: 0 0.25rem 0.25rem;
+  border-radius: 0 0 var(--radius-md) var(--radius-md);
 }
 
 .el-form-item {
@@ -736,11 +810,19 @@ body {
   /* EP's default-button hover mixes --el-color-primary with white
      (--el-color-primary-light-9/7), which reads as an inverted near-white
      fill on dark themes. Use the app's neutral highlight instead (same as
-     .btn-default / .start-action-btn); typed buttons override these vars
-     with their own values, so this only hits default buttons. */
+     .btn-default / .start-action-btn). Scoped to default (untyped) buttons:
+     this rule ties on specificity with EP's typed classes (.el-button--*
+     also 0-1-0) and wins by source order, so unscoped it would also defeat
+     EP's white hover text on typed buttons — primary hover text turned
+     dark-on-accent in light themes. */
   --el-button-hover-text-color: var(--text-primary);
   --el-button-hover-border-color: var(--border-hover);
   --el-button-hover-bg-color: var(--bg-hover);
+}
+.el-button:is(.el-button--primary, .el-button--success, .el-button--warning, .el-button--danger, .el-button--info, .el-button--error) {
+  /* Typed buttons keep their on-accent hover text (EP's white) — see the
+     scoping note above. */
+  --el-button-hover-text-color: var(--on-accent);
 }
 
 /* ============================================================
@@ -1537,6 +1619,21 @@ button:disabled,
   .conn-dialog .subtype-btn {
     flex-shrink: 0;
   }
+  /* The SQL "更多数据库类型" list wraps onto rows instead of joining the
+     pinned row's single-line horizontal scroller (the generic .subtype-grid
+     rule above). width/min-width pin its used width to the form column —
+     as a flex item of EP's .el-form-item__content its intrinsic main size is
+     the single-line max-content, which would stretch it past the dialog's
+     right edge where .conn-main's overflow-x:hidden clips the outer tiles
+     out of reach. Height handling stays with the component's own rule
+     (max-height + overflow-y: auto), so the list scrolls vertically. */
+  .conn-dialog .subtype-grid.subtype-grid-more {
+    width: 100%;
+    min-width: 0;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    overflow-x: hidden;
+  }
   /* conn-main is a flex column with overflow-y:auto; without flex-shrink:0
      its children compress (overflow!=visible zeroes their automatic minimum
      size) instead of the area scrolling. min-width:0/max-width:100% let the
@@ -1558,17 +1655,18 @@ button:disabled,
   .conn-dialog .expect-row {
     grid-template-columns: 1.625rem minmax(3rem, 1fr) minmax(3rem, 1fr) minmax(2.5rem, 4rem) minmax(1.5rem, 2.5rem) 1.875rem;
   }
-  /* Phone mode: the connection sidebar and the AI panel float fullscreen over
-     the content (same treatment as the AI panel's own "maximized" state)
-     instead of squeezing the terminal column. :not(.collapsed) leaves closed
-     panels as the in-flow zero-width stub; width !important beats the inline
-     resize width, and the .main-content prefix out-specifies the components'
-     scoped position: relative. */
-  .main-content .sidebar:not(.collapsed),
-  .main-content .ai-sidebar:not(.collapsed) {
+  /* Phone mode: the connection sidebar floats fullscreen over the content
+     (same treatment as the AI panel's own "maximized" state) instead of
+     squeezing the terminal column. :not(.collapsed) leaves closed panels as
+     the in-flow zero-width stub; width auto beats the inline resize width,
+     and the .main-content prefix out-specifies the components' scoped
+     position: relative. The overlay keeps the app's outer 4px gutters —
+     same insets as .main-content's own padding — so its border reads as a
+     normal island edge instead of a line flush against the screen border. */
+  .main-content .sidebar:not(.collapsed) {
     position: absolute;
-    inset: 0;
-    width: 100% !important;
+    inset: 0 0.25rem 0.25rem;
+    width: auto !important;
     max-width: 100%;
     z-index: 100;
   }

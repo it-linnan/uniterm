@@ -22,7 +22,11 @@
       @new-local-terminal="createNewTab"
     />
     <div class="main-content">
-      <Sidebar ref="sidebarRef" :visible="sidebarVisible" @toggle="sidebarVisible = !sidebarVisible" @connect="onSidebarConnect" @connect-to-workspace="({ config, workspaceId }: any) => onConnect(config, undefined, undefined, true, workspaceId)" @create-workspace="(configs: any) => onCreateWorkspaceFromConfigs(configs)" @connect-only="onConnectOnly" @open-netscan="openNetscan" @open-settings="openSettings" />
+      <!-- Left dock: the Sidebar shell (dock="sidebar") hosting the panel
+           bodies (SidebarPanels) in its slot. -->
+      <Sidebar ref="sidebarRef" dock="sidebar" :visible="sidebarVisible" @collapse="sidebarVisible = !sidebarVisible" @select="onSidebarStripSelect">
+        <SidebarPanels ref="sidebarPanelsRef" @connect="onSidebarConnect" @connect-to-workspace="onSidebarConnectToWorkspace" @create-workspace="(configs: any) => onCreateWorkspaceFromConfigs(configs)" @connect-only="onConnectOnly" @open-netscan="openNetscan" @open-settings="openSettings" />
+      </Sidebar>
       <div class="center-column">
       <div class="tab-area" :class="{ frameless: tabAreaFrameless }">
         <template v-if="activeTab">
@@ -97,7 +101,7 @@
               :session-id="getPanelSessionId(activeTab.panelId) || ''"
             />
             <ElasticsearchTabContent
-              v-else-if="activeTab.type === 'elasticsearch'"
+              v-else-if="activeTab.type === 'elasticsearch' || activeTab.type === 'opensearch'"
               :key="activeTab.id"
               :session-id="getPanelSessionId(activeTab.panelId) || ''"
             />
@@ -136,9 +140,12 @@
           </KeepAlive>
         </template>
       </div>
-      <BottomPanel @select="onBottomPanelSelect" />
+      <!-- Bottom + right docks: the same Sidebar shell as the left dock,
+           hosting the views docked there. Tab clicks route inside the shell
+           (active view + companion sessions); collapse hides the dock. -->
+      <Sidebar dock="bottom" body-id="bottom-panel-body" @collapse="uiLayout.setBottomPanelVisible(false)" />
       </div>
-      <RightPanel @select="onRightPanelSelect" />
+      <Sidebar dock="right" body-id="right-panel-body" @collapse="uiLayout.setRightPanelVisible(false)" />
     </div>
     <!-- Universal ＋ junctions: four-way grips wherever a vertical drag bar
          (workspace splitter / sidebar / AI sidebar handle) crosses a
@@ -178,9 +185,12 @@
     <CredentialUnlockDialog v-model:visible="unlockVisible" @done="onUnlockDone" @reset="onReset" />
     <MobileKeyBar v-if="keyBarSessionId" :key="keyBarSessionId" :session-id="keyBarSessionId" />
     <NetworkScanTabContent v-model:visible="netscanVisible" @new-connection="onNetscanNewConnection" />
-    <PacketCaptureTabContent v-model:visible="packetcapVisible" />
-    <FirewallTabContent v-model:visible="firewallVisible" />
-    <LocalServices v-model:visible="localServicesVisible" />
+    <!-- Policy-gated panels: mounted only when the server policy bound their
+         feature group, so a default-deny web deployment never calls an
+         unbound method (the capture panel fetches interfaces on mount). -->
+    <PacketCaptureTabContent v-if="features.enabled('packetCapture')" v-model:visible="packetcapVisible" />
+    <FirewallTabContent v-if="features.enabled('firewall')" v-model:visible="firewallVisible" />
+    <LocalServices v-if="features.enabled('localServices')" v-model:visible="localServicesVisible" />
     <HostKeyChangedDialog />
   </div>
   </el-config-provider>
@@ -227,8 +237,7 @@ import K8sTabContent from './components/K8sTabContent.vue'
 import ContainerTabContent from './components/ContainerTabContent.vue'
 import StartTabContent from './components/StartTabContent.vue'
 import ConnectionForm from './components/ConnectionForm.vue'
-import BottomPanel from './components/BottomPanel.vue'
-import RightPanel from './components/RightPanel.vue'
+import SidebarPanels from './components/SidebarPanels.vue'
 import SplitterCrossings from './components/SplitterCrossings.vue'
 import SyncConflictDialog from './components/SyncConflictDialog.vue'
 import WorkspaceSaveDialog from './components/WorkspaceSaveDialog.vue'
@@ -259,6 +268,7 @@ import { useCommandStore } from './stores/commandStore'
 import { useTunnelStore } from './stores/tunnelStore'
 import { useLocalStateStore } from './stores/localStateStore'
 import { useUiLayoutStore } from './stores/uiLayoutStore'
+import { useFeaturesStore } from './stores/featuresStore'
 import type { SidebarView } from './stores/uiLayoutStore'
 import { useContainerStore } from './stores/containerStore'
 import { useSyncStore } from './stores/syncStore'
@@ -337,7 +347,7 @@ const activeTab = computed(() => tabStore.activeTab)
 /* Tabs whose content draws its own island panels (left tree + right pane,
    or a multi-panel workspace grid): the tab-area frame would be a second
    ring around them, so it hides. */
-const FRAMELESS_TAB_TYPES = new Set(['database', 'elasticsearch', 'mongodb', 'redis', 'k8s', 'container', 'sftp'])
+const FRAMELESS_TAB_TYPES = new Set(['database', 'elasticsearch', 'opensearch', 'mongodb', 'redis', 'k8s', 'container', 'sftp'])
 const tabAreaFrameless = computed(() => {
   const tab = activeTab.value
   if (!tab) return false
@@ -422,6 +432,7 @@ const uiLayout = useUiLayoutStore()
 const containerStore = useContainerStore()
 const syncStore = useSyncStore()
 const tunnelStore = useTunnelStore()
+const features = useFeaturesStore()
 const updateCheck = useUpdateCheck()
 let uninstallFocusRestore: (() => void) | null = null
 // Unsubscribers for module-level Wails EventsOn listeners (FE-03).
@@ -430,6 +441,7 @@ let unsubTrayOpenSettings: (() => void) | null = null
 let unsubTrayOpenAbout: (() => void) | null = null
 let unsubTrayOpenNetscan: (() => void) | null = null
 let unsubTrayOpenPacketcap: (() => void) | null = null
+let unsubDeepLink: (() => void) | null = null
 // Records every terminal's cwd reports app-wide (see companionStore.sessionCwd).
 let unsubTerminalCwd: (() => void) | null = null
 const { t, locale } = useI18n()
@@ -535,6 +547,14 @@ async function checkCredentials() {
 const showConnectionForm = ref(false)
 const sidebarVisible = ref(false)
 const sidebarRef = ref<any>(null)
+// The left dock's panel bodies (connection tree, view hosts, dialogs) —
+// mounted inside the Sidebar shell's slot.
+const sidebarPanelsRef = ref<any>(null)
+
+// Sidebar strip click: opening the connections view focuses its search box.
+function onSidebarStripSelect(view: string) {
+  if (view === 'connections') sidebarPanelsRef.value?.focusSearch()
+}
 
 
 // Input context menu state
@@ -857,7 +877,7 @@ function toggleAISidebar() {
   const showing = !uiLayout.aiShown
   sidebarViewShortcut('ai')
   if (showing) {
-    nextTick(() => sidebarRef.value?.focusAIInput())
+    nextTick(() => sidebarPanelsRef.value?.focusAIInput())
   } else {
     const pid = tabStore.getActivePanelId()
     if (pid) nextTick(() => focusPanelTerminal(pid))
@@ -956,6 +976,10 @@ function onPlatformSystemShortcut(e: KeyboardEvent) {
 }
 
 onMounted(async () => {
+  // Feature flags come from the backend's server policy; load them first so
+  // policy-gated panels (capture/firewall/local services) know whether to
+  // mount at all.
+  features.load()
   connectionStore.load()
   aiStore.init()
   // Update check does an IPC roundtrip (GetAppInfo/isWebServerMode) and
@@ -1030,6 +1054,24 @@ onMounted(async () => {
   unsubTrayOpenAbout = Events.On('app:open-about', () => openSettings('about'))
   unsubTrayOpenNetscan = Events.On('app:open-netscan', () => openNetscan())
   unsubTrayOpenPacketcap = Events.On('app:open-packetcap', () => openPacketcap())
+  unsubDeepLink = Events.On('app:deeplink', (ev) => {
+    const p = ev?.data as { action?: string; connectionId?: string; section?: string } | undefined
+    if (!p?.action) return
+    if (p.action === 'settings') {
+      openSettings(p.section || undefined)
+    } else if (p.action === 'open' && p.connectionId) {
+      void (async () => {
+        if (connectionStore.connections.length === 0) {
+          await connectionStore.load()
+        }
+        const conn = connectionStore.connections.find(c => c.id === p.connectionId)
+        if (conn) await onConnect(conn)
+      })()
+    }
+  })
+  try {
+    Events.Emit('app:deeplink-ready')
+  } catch { /* non-Wails test environment */ }
   // MCP (external AI agents): approval dialogs + session takeover.
   unsubMcpApproval = Events.On('mcp:approval-request', (ev) => {
     mcpApprovalRequest.value = ev.data as MCPApprovalRequest
@@ -1187,7 +1229,7 @@ function sidebarViewShortcut(view: SidebarView, usePanelOpener = false) {
       ? uiLayout.bottomPanelVisible && uiLayout.bottomActiveView === view
       : loc === 'right'
         ? uiLayout.rightPanelVisible && uiLayout.rightActiveView === view
-        : sidebarVisible.value && sidebarRef.value?.activeView === view
+        : sidebarVisible.value && sidebarPanelsRef.value?.activeView === view
   if (isForeground) {
     if (loc === 'bottom') uiLayout.setBottomPanelVisible(false)
     else if (loc === 'right') uiLayout.setRightPanelVisible(false)
@@ -1204,8 +1246,8 @@ function sidebarViewShortcut(view: SidebarView, usePanelOpener = false) {
     sidebarVisible.value = true
   }
   nextTick(() => {
-    if (usePanelOpener) sidebarRef.value?.openQuickCommands()
-    else sidebarRef.value?.openTab(view)
+    if (usePanelOpener) sidebarPanelsRef.value?.openQuickCommands()
+    else sidebarPanelsRef.value?.openTab(view)
   })
 }
 
@@ -1225,15 +1267,9 @@ function onToggleRightPanel() {
 // Bottom-panel tab click: route through Sidebar.openTab so files/monitor
 // tabs keep their companion-session open logic; activeView lives in the
 // shared uiLayout store, so both strips highlight the same view.
-function onBottomPanelSelect(view: string) {
-  sidebarRef.value?.openTab(view)
-}
-
-// Right-rail tab click: same routing — openTab activates the view as the
-// right dock's active tab wherever it is docked.
-function onRightPanelSelect(view: string) {
-  sidebarRef.value?.openTab(view)
-}
+// Bottom/right dock tab clicks route inside the Sidebar shell (active
+// view + companion sessions), so the old select handlers that bounced
+// through sidebarRef.openTab are gone.
 
 const actionHandlers: Record<ShortcutAction, () => void> = {
   nextTab: () => tabStore.nextTab(),
@@ -1244,7 +1280,8 @@ const actionHandlers: Record<ShortcutAction, () => void> = {
   toggleMonitor: () => sidebarViewShortcut('monitor'),
   openQuickCommands: () => sidebarViewShortcut('quickCommands', true),
   toggleNotes: () => sidebarViewShortcut('notes'),
-  toggleTunnels: () => sidebarViewShortcut('tunnels'),
+  // Tunnels UI is desktop-only; the shortcut is a no-op in web deployments.
+  toggleTunnels: () => { if (!webServerMode.value) sidebarViewShortcut('tunnels') },
   toggleHistory: () => sidebarViewShortcut('history'),
   togglePersonalization: () => sidebarViewShortcut('personalization'),
   toggleCommandSend: () => sidebarViewShortcut('commandSend'),
@@ -1369,6 +1406,7 @@ onUnmounted(() => {
   unsubTrayOpenAbout?.()
   unsubTrayOpenNetscan?.()
   unsubTrayOpenPacketcap?.()
+  unsubDeepLink?.()
   unsubMcpApproval?.()
   unsubMcpSessionCreated?.()
   unsubTerminalCwd?.()
@@ -1519,7 +1557,7 @@ async function closeTab(tabId: string, opts: { skipConfirm?: boolean } = {}) {
     }
   }
   // Close redis session
-  if (tab && (tab.type === 'redis' || tab.type === 'mongodb' || tab.type === 'elasticsearch')) {
+  if (tab && (tab.type === 'redis' || tab.type === 'mongodb' || tab.type === 'elasticsearch' || tab.type === 'opensearch')) {
     const p = panelStore.getPanel(tab.panelId)
     if (p?.sessionId) {
       try { await CloseSession(p.sessionId) } catch (_) {}
@@ -1688,6 +1726,7 @@ function onSaveOnly(saveOnlyConfig: ConnectionConfig) {
 // Transient connection ("connect only"): connect a new form config without
 // persisting it to the connection list. Reuses onConnect with persist=false.
 function onConnectOnly(config: ConnectionConfig) {
+  if (uiLayout.narrowLayout) sidebarVisible.value = false
   editConfig.value = null
   onConnect(config, undefined, false, false)
 }
@@ -1696,12 +1735,22 @@ function onConnectOnly(config: ConnectionConfig) {
 // sidebar's `kind` routing and the app:connect-sftp / app:connect-monitor
 // window events).
 function onSidebarConnect(config: ConnectionConfig, kind?: 'file' | 'wsl-file' | 'monitor') {
+  // Narrow layout: the sidebar overlays the whole screen — get it out of the
+  // way as soon as a connect is triggered so the new tab stays visible.
+  if (uiLayout.narrowLayout) sidebarVisible.value = false
   const prev = tabStore.activeTab
   const prevStart = prev?.type === 'start' ? prev : undefined
   if (kind === 'file') return void openFileBrowser(config, prevStart)
   if (kind === 'monitor') return void openMonitorPanel(config, prevStart)
   if (kind === 'wsl-file') return void launchWslFileBrowser(config, { prevStart })
   return onConnect(config)
+}
+
+// Sidebar "connect to workspace" entry: same narrow-layout panel close as
+// onSidebarConnect before the members start connecting.
+function onSidebarConnectToWorkspace(payload: { config: ConnectionConfig; workspaceId: string }) {
+  if (uiLayout.narrowLayout) sidebarVisible.value = false
+  onConnect(payload.config, undefined, undefined, true, payload.workspaceId)
 }
 
 function openFileBrowser(config: ConnectionConfig, prevStart?: any, afterTabId?: string, initialPath?: string) {
@@ -1883,7 +1932,7 @@ async function reconnectDatabasePanel(panel: { id: string; sessionId: string | n
   if (!cfg) return
   // Standalone NoSQL types carry their session type in config.type; the SQL
   // family stays on the generic 'database' session.
-  const sessionType = cfg.type === 'redis' || cfg.type === 'mongodb' || cfg.type === 'elasticsearch'
+  const sessionType = cfg.type === 'redis' || cfg.type === 'mongodb' || cfg.type === 'elasticsearch' || cfg.type === 'opensearch'
     ? cfg.type
     : 'database'
   try {
@@ -1930,7 +1979,7 @@ async function reconnectSftpPanel(panel: { id: string; sessionId: string | null;
 
 // Panel kinds whose sessions are created in connectionLauncher's database
 // family spec (shared 'database' panel type + own session kind).
-const DB_FAMILY_PANEL_TYPES = ['database', 'redis', 'mongodb', 'elasticsearch']
+const DB_FAMILY_PANEL_TYPES = ['database', 'redis', 'mongodb', 'elasticsearch', 'opensearch']
 
 function onPanelReconnectEvent(e: Event) {
   const panelId = (e as CustomEvent)?.detail?.panelId
@@ -1980,15 +2029,15 @@ function onEditConnection(config: ConnectionConfig) {
 }
 
 function onChangeGroupFromStart(config: ConnectionConfig) {
-  sidebarRef.value?.openChangeGroupFor([config.id])
+  sidebarPanelsRef.value?.openChangeGroupFor([config.id])
 }
 
 function onChangeGroupFromStartIds(ids: string[]) {
-  sidebarRef.value?.openChangeGroupFor(ids)
+  sidebarPanelsRef.value?.openChangeGroupFor(ids)
 }
 
 function onChangeGroupParentFromStart(groupId: string) {
-  sidebarRef.value?.openChangeGroupForGroup(groupId)
+  sidebarPanelsRef.value?.openChangeGroupForGroup(groupId)
 }
 
 function onToggleAiLock(panelId: string) {
