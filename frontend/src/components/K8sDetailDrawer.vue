@@ -107,7 +107,7 @@
                 <template v-if="isEditingKey(entry.key)">
                   <div class="config-preview">
                     <SyntaxEditor :ref="setKeyEditor" v-model="keyEditDraft" :file-path="keyEditName" :lang="keyEditLang"
-                      compact show-search-button :readonly="keySaving" selection-copy-menu @selection-contextmenu="onEditorCopyContextMenu" />
+                      compact show-search-button :readonly="keySaving" />
                   </div>
                   <div class="config-edit-actions">
                   <el-button size="small" :disabled="keySaving" @click="cancelKeyEdit">{{ t('common.cancel') }}</el-button>
@@ -118,7 +118,7 @@
                 <template v-else>
                   <div class="config-preview">
                     <SyntaxEditor :model-value="entry.lang === 'conf' && !rawProperties.has(entry.key) ? decodePropertiesUnicode(entry.value) : entry.value"
-                      :file-path="entry.key" :lang="entry.lang" readonly compact show-search-button selection-copy-menu @selection-contextmenu="onEditorCopyContextMenu" />
+                      :file-path="entry.key" :lang="entry.lang" readonly compact show-search-button />
                   </div>
                 </template>
               </div>
@@ -642,19 +642,6 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
-/* body disables selection globally; explicitly opt the detail surface out
-   in WKWebView as well as other browsers. Do not make action buttons draggable. */
-.detail-body, .detail-body .detail-section, .detail-body .detail-section-title,
-.detail-body .detail-row, .detail-body .detail-label, .detail-body .detail-value,
-.detail-body summary, .detail-body pre, .detail-body td, .detail-body th,
-.detail-drawer-title, .logs-body {
-  user-select: text;
-  -webkit-user-select: text;
-  --wails-draggable: no-drag;
-}
-.detail-body :deep(.cm-content) { user-select: text; -webkit-user-select: text; }
-.detail-body :deep(.el-button) { user-select: none; -webkit-user-select: none; }
-
 .config-entry-header { display: flex; align-items: center; gap: 0.5rem; list-style: none; }
 .config-entry-header::-webkit-details-marker { display: none; }
 .config-entry-header::before { content: ''; flex: none; width: 0.375rem; height: 0.375rem; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); margin-inline: 0.125rem; }
@@ -669,14 +656,32 @@ onBeforeUnmount(() => {
 .config-edit-encoding { color: var(--text-muted); font-size: 0.75rem; }
 
 
-.detail-value.k8s-conditions { min-width: 0; word-break: normal; overflow-wrap: anywhere; }
-.k8s-condition + .k8s-condition { margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px solid var(--border-subtle); }
-.k8s-condition-header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.25rem; }
-.k8s-condition-status.ok { color: var(--el-color-success, #67c23a); }
-.k8s-condition-status.warn { color: var(--el-color-warning, #e6a23c); }
-.k8s-condition-status.neutral, .k8s-condition-time { color: var(--text-muted); }
-.k8s-condition-reason, .k8s-condition-time { font-size: 0.75rem; }
-.k8s-condition-message { white-space: pre-wrap; }
+.config-key { overflow-wrap: anywhere; user-select: text; }
+.detail-label.config-key { width: 40%; min-width: 0; }
+.config-entry { margin: 0.5rem 0; padding: 0.5rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); }
+.config-entry summary { cursor: pointer; font-family: var(--font-mono); }
+.config-preview { height: 16rem; margin-top: 0.5rem; }
+.config-binary { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16rem; overflow: auto; user-select: text; }
+/* body disables selection globally; explicitly opt the detail surface out
+   in WKWebView as well as other browsers. Do not make action buttons draggable. */
+.detail-body, .detail-body .detail-section, .detail-body .detail-section-title,
+.detail-body .detail-row, .detail-body .detail-label, .detail-body .detail-value,
+.detail-body summary, .detail-body pre, .detail-body td, .detail-body th,
+.detail-drawer-title, .logs-body {
+  user-select: text;
+  -webkit-user-select: text;
+  --wails-draggable: no-drag;
+}
+.detail-body :deep(.cm-content) { user-select: text; -webkit-user-select: text; }
+.detail-body :deep(.el-button) { user-select: none; -webkit-user-select: none; }
+
+.detail-value.ingress-detail-table { min-width: 0; overflow-x: auto; white-space: normal; word-break: normal; }
+.ingress-detail-table table { border-collapse: collapse; width: 100%; text-align: left; }
+.ingress-detail-table th, .ingress-detail-table td { padding: 0.375rem; border-bottom: 1px solid var(--border-subtle); vertical-align: top; overflow-wrap: anywhere; }
+.ingress-detail-table th { color: var(--text-muted); font-weight: 500; }
+
+.detail-value.k8s-labels { display: flex; flex-wrap: wrap; gap: 0.375rem; min-width: 0; }
+.k8s-label-chip { max-width: 100%; padding: 0.2rem 0.375rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--bg-hover); overflow-wrap: anywhere; word-break: normal; }
 
 .detail-value.k8s-annotations { min-width: 0; word-break: normal; }
 .k8s-annotation + .k8s-annotation { margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px solid var(--border-subtle); }
@@ -685,20 +690,14 @@ onBeforeUnmount(() => {
 .k8s-annotation summary { cursor: pointer; color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .k8s-annotation pre { margin: 0.25rem 0 0; max-height: 16rem; overflow: auto; font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 
-.detail-value.k8s-labels { display: flex; flex-wrap: wrap; gap: 0.375rem; min-width: 0; }
-.k8s-label-chip { max-width: 100%; padding: 0.2rem 0.375rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--bg-hover); overflow-wrap: anywhere; word-break: normal; }
-
-.detail-value.ingress-detail-table { min-width: 0; overflow-x: auto; white-space: normal; word-break: normal; }
-.ingress-detail-table table { border-collapse: collapse; width: 100%; text-align: left; }
-.ingress-detail-table th, .ingress-detail-table td { padding: 0.375rem; border-bottom: 1px solid var(--border-subtle); vertical-align: top; overflow-wrap: anywhere; }
-.ingress-detail-table th { color: var(--text-muted); font-weight: 500; }
-
-.config-key { overflow-wrap: anywhere; user-select: text; }
-.detail-label.config-key { width: 40%; min-width: 0; }
-.config-entry { margin: 0.5rem 0; padding: 0.5rem; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); }
-.config-entry summary { cursor: pointer; font-family: var(--font-mono); }
-.config-preview { height: 16rem; margin-top: 0.5rem; }
-.config-binary { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 16rem; overflow: auto; user-select: text; }
+.detail-value.k8s-conditions { min-width: 0; word-break: normal; overflow-wrap: anywhere; }
+.k8s-condition + .k8s-condition { margin-top: 0.5rem; padding-top: 0.5rem; border-top: 1px solid var(--border-subtle); }
+.k8s-condition-header { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 0.25rem; }
+.k8s-condition-status.ok { color: var(--el-color-success, #67c23a); }
+.k8s-condition-status.warn { color: var(--el-color-warning, #e6a23c); }
+.k8s-condition-status.neutral, .k8s-condition-time { color: var(--text-muted); }
+.k8s-condition-reason, .k8s-condition-time { font-size: 0.75rem; }
+.k8s-condition-message { white-space: pre-wrap; }
 
 /* Copied verbatim from MonitorTabContent.vue */
 .detail-drawer-backdrop {
