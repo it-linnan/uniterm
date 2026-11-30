@@ -12,6 +12,7 @@ import (
 
 	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/microsoft/go-mssqldb/msdsn"
+	"github.com/ClickHouse/clickhouse-go/v2"
 	"github.com/go-sql-driver/mysql"
 	pgx "github.com/jackc/pgx/v5"
 	pgxstdlib "github.com/jackc/pgx/v5/stdlib"
@@ -90,14 +91,19 @@ func NewDBWithDial(dbType, dsn string, dialFunc DialContextFunc) (*sql.DB, error
 		err error
 	)
 	switch dbType {
-	case "postgres":
+	// The MySQL-family and PostgreSQL-family dbTypes all reuse their family's
+	// dial injection point; only genuinely different drivers get their own
+	// branch.
+	case "postgres", "kingbase", "opengauss", "greenplum", "gbase8c", "cockroachdb", "yugabytedb", "highgo", "cloudberry", "vastbase":
 		db, err = openPostgresWithDial(dsn, dialFunc)
-	case "mysql":
+	case "mysql", "mariadb", "tidb", "oceanbase", "doris", "starrocks", "gbase8a", "greatsql", "goldendb":
 		db, err = openMySQLWithDial(dsn, dialFunc)
 	case "sqlserver":
 		db, err = openSQLServerWithDial(dsn, dialFunc)
 	case "oracle":
 		db, err = openOracleWithDial(dsn, dialFunc)
+	case "clickhouse":
+		db, err = openClickHouseWithDial(dsn, dialFunc)
 	default:
 		db, err = openDB(dbType, dsn)
 	}
@@ -187,6 +193,17 @@ func openOracleWithDial(dsn string, dialFunc DialContextFunc) (*sql.DB, error) {
 	return sql.OpenDB(conn), nil
 }
 
+func openClickHouseWithDial(dsn string, dialFunc DialContextFunc) (*sql.DB, error) {
+	cfg, err := clickhouse.ParseDSN(dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open clickhouse: %w", err)
+	}
+	cfg.DialContext = func(ctx context.Context, addr string) (net.Conn, error) {
+		return dialFunc(ctx, "tcp", addr)
+	}
+	return clickhouse.OpenDB(cfg), nil
+}
+
 // dbCtx returns the execution context for queries on db. The dm driver
 // nil-derefs when a parameterized query runs with a deadline context
 // (gitee.com/travelliu/dm v1.8.11192), so dm gets a bare background context;
@@ -214,7 +231,7 @@ func driverNameOf(db *sql.DB) string {
 // dbDriverName maps a database type to the driver name sql.Open will use.
 func dbDriverName(dbType string) string {
 	switch dbType {
-	case "postgres", "kingbase":
+	case "postgres", "kingbase", "opengauss", "greenplum", "gbase8c", "cockroachdb", "yugabytedb", "highgo", "cloudberry", "vastbase":
 		return "pgx"
 	default:
 		if p, err := NewProvider(dbType); err == nil {
@@ -252,7 +269,12 @@ func queryStrings(db *sql.DB, query string, args ...any) ([]map[string]string, e
 		}
 		row := make(map[string]string, len(cols))
 		for i, col := range cols {
+			// Keep the driver-reported key (providers like ClickHouse and
+			// SQLite read it as-is) and add an upper-case alias: Oracle/DM
+			// report upper-case column names natively while the GBase 8s
+			// driver lower-cases them.
 			row[col] = scanToStringCol(values[i], isGuidCol(guids, i))
+			row[strings.ToUpper(col)] = row[col]
 		}
 		result = append(result, row)
 	}
