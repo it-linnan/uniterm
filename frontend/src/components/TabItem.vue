@@ -120,7 +120,9 @@
         <MenuItem @click="triggerResetOutput">{{ t('terminal.resetOutput') }}</MenuItem>
         <MenuItem @click="triggerClearScrollback">{{ t('terminal.clearScrollback') }}</MenuItem>
       </MenuSubmenu>
-      <MenuSubmenu v-if="tab.type === 'terminal'" :label="t('session.logRecordMenu')">
+      <!-- Web keeps only export from the group below (worker-disk features). -->
+      <MenuItem v-if="webServerMode && tab.type === 'terminal'" @click="triggerExport">{{ t('terminal.export') }}</MenuItem>
+      <MenuSubmenu v-if="!webServerMode && tab.type === 'terminal'" :label="t('session.logRecordMenu')">
         <MenuItem v-if="supportsOutputLog" @click="closeContextMenu(); toggleOutputLog()">
           {{ isOutputLogOn ? t('session.stopLog') : t('session.startLog') }}
         </MenuItem>
@@ -219,6 +221,11 @@ const settingsStore = useSettingsStore()
 const companionStore = useCompanionStore()
 const { duplicateSession, duplicateChannel } = useDuplicateSession()
 const { t } = useI18n()
+// Session logs and recordings live on the worker's disk — hide the
+// 日志与录制 menu group in web deployments.
+import { isWebServerMode } from '../services/webSftpBridge'
+const webServerMode = ref(false)
+isWebServerMode().then((v) => { webServerMode.value = v })
 
 const isMac = /Mac|iPhone|iPad/.test(navigator.userAgent)
 const tabShortcut = computed(() => {
@@ -332,6 +339,10 @@ const hasActiveTransfers = computed(() => {
 
 const isDisconnected = computed(() => {
   if (props.tab.type === 'start' || props.tab.type === 'settings' || props.tab.type === 'netscan') return false
+  // Tools likewise: a pure UI tab whose backing panel has no session, so the
+  // session lookup below would permanently flag it "disconnected" (half-gray
+  // tab label). (string compare: TabType's union predates the tools tab.)
+  if ((props.tab.type as string) === 'tools') return false
   // k8s main tab has no session; its connect status comes from the k8s store
   // (grey while connecting / on error).
   if (props.tab.type === 'k8s') {
@@ -369,7 +380,7 @@ const supportsOutputLog = computed(() => {
 // terminals, file transfer, database (incl. mongodb/redis variants), and k8s.
 const canDuplicate = computed(() => {
   const type = props.tab.type
-  return type === 'terminal' || type === 'sftp' || type === 'database' || type === 'mongodb' || type === 'redis' || type === 'elasticsearch' || type === 'k8s'
+  return type === 'terminal' || type === 'sftp' || type === 'database' || type === 'mongodb' || type === 'redis' || type === 'elasticsearch' || type === 'opensearch' || type === 'k8s'
 })
 
 // Channel clone (issue #983): SSH terminal tabs with a live session — the
@@ -389,7 +400,7 @@ const TTY_RECONNECT_TYPES: readonly string[] = ['ssh', 'telnet', 'serial', 'mosh
 const canReconnect = computed(() => {
   const type = props.tab.type
   if (type === 'rdp' || type === 'vnc' || type === 'spice' || type === 'x11-desktop') return true
-  if (type === 'database' || type === 'redis' || type === 'mongodb' || type === 'elasticsearch' || type === 'sftp' || type === 'monitor') {
+  if (type === 'database' || type === 'redis' || type === 'mongodb' || type === 'elasticsearch' || type === 'opensearch' || type === 'sftp' || type === 'monitor') {
     return 'panelId' in props.tab && !!panelStore.getPanel(props.tab.panelId)
   }
   if (type === 'k8s' || type === 'container') {
